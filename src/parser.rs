@@ -485,7 +485,7 @@ rule tag_char() -> &'input str
     }
 
 pub(crate) rule tag() -> String
-    = "@" s:tag_char()+ { s.join("") }
+    = "@" s:tag_char()+ { format!("@{}", s.join("")) }
 
 rule tag_in_expr_char() -> Option<&'input str>
     = s:$([_]) {?

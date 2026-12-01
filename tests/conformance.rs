@@ -13,7 +13,7 @@ fn parses_zh_cn_feature_and_background() {
     let feature = parse();
     assert_eq!(feature.keyword, "功能");
     assert_eq!(feature.name, "状态机对拍");
-    assert_eq!(feature.tags, ["feature-tag"]);
+    assert_eq!(feature.tags, ["@feature-tag"]);
 
     let background = feature.background.expect("feature background");
     assert_eq!(background.keyword, "背景");
@@ -31,7 +31,7 @@ fn keeps_rule_hierarchy_and_hoists_rule_scenarios() {
     let rule = &feature.rules[0];
     assert_eq!(rule.keyword, "规则");
     assert_eq!(rule.name, "状态转移");
-    assert_eq!(rule.tags, ["rule-tag"]);
+    assert_eq!(rule.tags, ["@rule-tag"]);
     assert_eq!(rule.scenarios.len(), 2);
 
     // Fork specialization: rstest-bdd reads `Feature.scenarios`, so the parser
