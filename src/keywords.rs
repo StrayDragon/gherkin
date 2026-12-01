@@ -60,6 +60,10 @@ impl<'a> Keywords<'a> {
         v
     }
 
+    pub fn step_keywords(&'a self) -> Vec<&'a str> {
+        [self.given, self.when, self.then, self.and, self.but].concat()
+    }
+
     pub fn excluded_feature(&'a self) -> Vec<&'a str> {
         [
             self.background,
@@ -91,6 +95,7 @@ impl<'a> Keywords<'a> {
         [
             self.scenario,
             self.scenario_outline,
+            self.examples,
             self.given,
             self.when,
             self.then,

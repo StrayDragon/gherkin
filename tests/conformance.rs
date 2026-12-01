@@ -74,3 +74,15 @@ fn parses_tables_and_docstrings() {
     assert!(docstring.contains("第一行"));
     assert!(docstring.contains("第二行"));
 }
+#[test]
+fn keyword_prefixed_description_is_not_a_directive() {
+    let feature = Feature::parse_path(
+        "tests/fixtures/description_prefix.feature",
+        GherkinEnv::default(),
+    )
+    .expect("keyword-prefixed description fixture should parse");
+
+    assert_eq!(feature.scenarios.len(), 2);
+    assert_eq!(feature.scenarios[0].description.as_deref(), Some("场景描述。"));
+    assert_eq!(feature.scenarios[1].keyword, "场景大纲");
+}

@@ -11,6 +11,8 @@ use std::{cell::RefCell, iter};
 use crate::{keywords::Keywords, tagexpr::TagOperation};
 use crate::{Background, Examples, Feature, LineCol, Rule, Scenario, Span, Step, StepType, Table};
 
+const NO_STEPS: &[&str] = &[];
+
 #[derive(Debug)]
 pub struct GherkinEnv {
     keywords: RefCell<Keywords<'static>>,
@@ -351,7 +353,7 @@ pub(crate) rule steps() -> Vec<Step>
 rule background() -> Background
     = comment()* _ pa:position!()
       k:keyword((env.keywords().background)) ":" _ n:not_nl()? nl_eof()
-      d:description((&env.keywords().excluded_background()))?
+      d:description((&env.keywords().excluded_background()), (&env.keywords().step_keywords()))?
       s:steps()?
       pb:position!()
     {
@@ -370,16 +372,32 @@ rule any_directive() -> &'static str
         k
     }
 
-rule description_line(excluded: &[&str]) -> &'input str
+rule directive_line(block: &[&str], steps: &[&str]) -> &'input str
+    = s:not_nl() {?
+        let trimmed = s.trim_start();
+        let is_block = block.iter().any(|keyword| {
+            trimmed
+                .strip_prefix(keyword)
+                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+        });
+        let is_step = steps.iter().any(|keyword| trimmed.starts_with(keyword));
+        if is_block || is_step || trimmed.starts_with('|') {
+            Ok(s)
+        } else {
+            Err("not a directive")
+        }
+    }
+
+rule description_line(block: &[&str], steps: &[&str]) -> &'input str
     = _
-      !"@" !keyword((excluded))
+      !"@" !directive_line(block, steps)
       _ n:not_nl() nl_eof()
     {
         n
     }
 
-rule description(excluded: &[&str]) -> Option<String>
-    = d:(description_line(excluded) ** _) __ {
+rule description(block: &[&str], steps: &[&str]) -> Option<String>
+    = d:(description_line(block, steps) ** _) __ {
         let d = d.join("\n");
         if d.trim() == "" {
             None
@@ -395,7 +413,7 @@ rule examples() -> Examples
       _
       pa:position!()
       k:keyword((env.keywords().examples)) ":" _ n:not_nl()? nl_eof()
-      d:description((&env.keywords().excluded_examples()))?
+      d:description((&env.keywords().excluded_examples()), (&env.keywords().step_keywords()))?
       tb:table()?
       pb:position!()
     {
@@ -417,7 +435,7 @@ rule scenario() -> Scenario
       _
       pa:position!()
       k:keyword((env.keywords().scenario)) ":" _ n:not_nl()? _ nl_eof()
-      d:description((&env.keywords().excluded_scenario()))?
+      d:description((&env.keywords().excluded_scenario()), (&env.keywords().step_keywords()))?
       s:steps()?
       e:examples()*
       pb:position!()
@@ -439,7 +457,7 @@ rule scenario() -> Scenario
       _
       pa:position!()
       k:keyword((env.keywords().scenario_outline)) ":" _ n:not_nl()? _ nl_eof()
-      d:description((&env.keywords().excluded_scenario_outline()))?
+      d:description((&env.keywords().excluded_scenario_outline()), (&env.keywords().step_keywords()))?
       s:steps()?
       e:examples()*
       pb:position!()
@@ -509,7 +527,7 @@ rule rule_() -> Rule
       _
       pa:position!()
       k:keyword((env.keywords().rule)) ":" _ n:not_nl()? _ nl_eof()
-      d:description((&env.keywords().excluded_rule()))?
+      d:description((&env.keywords().excluded_rule()), NO_STEPS)?
       b:background()? nl()*
       s:scenarios()? nl()*
     //   e:examples()?
@@ -539,7 +557,7 @@ pub(crate) rule feature() -> Feature
       t:tags()
       pa:position!()
       k:keyword((env.keywords().feature)) ":" _ n:not_nl()? _ nl_eof()
-      d:description((&env.keywords().excluded_feature()))?
+      d:description((&env.keywords().excluded_feature()), NO_STEPS)?
       b:background()? nl()*
       s:scenarios() nl()*
       r:rules() pb:position!()
@@ -788,7 +806,7 @@ Rule: rule
         Given a step
 "#;
         let feature = gherkin_parser::feature(input, &env).unwrap();
-        assert_eq!(feature.scenarios.len(), 2);
+        assert_eq!(feature.scenarios.len(), 4);
         assert!(feature.description.is_some());
         assert_eq!(feature.position.line, 3);
         assert_eq!(feature.scenarios[0].position.line, 7);
@@ -796,6 +814,10 @@ Rule: rule
         assert_eq!(feature.scenarios[0].steps[1].position.line, 9);
         assert_eq!(feature.scenarios[1].position.line, 11);
         assert_eq!(feature.scenarios[1].steps[0].position.line, 12);
+        assert_eq!(feature.scenarios[2].position.line, 19);
+        assert_eq!(feature.scenarios[2].steps[0].position.line, 20);
+        assert_eq!(feature.scenarios[3].position.line, 34);
+        assert_eq!(feature.scenarios[3].steps[0].position.line, 35);
         assert_eq!(feature.scenarios[1].steps[1].position.line, 14);
         assert_eq!(feature.rules[0].position.line, 17);
         assert_eq!(feature.rules[0].position.line, 17);
@@ -1013,6 +1035,7 @@ Feature: Foo
 
         let mut backgrounds = 0;
         let mut scenarios = 0;
+        let mut hoisted_scenarios = 0;
         let mut rules = 0;
 
         let children = children.unwrap().as_array().unwrap();
@@ -1059,6 +1082,10 @@ Feature: Foo
                     });
                 let json_rule_name = json_rule.get("name").unwrap().as_str().unwrap();
 
+                if let Some(json_scenarios) = &json_rule_scenarios {
+                    hoisted_scenarios += json_scenarios.len();
+                }
+
                 let exists = parsed.rules.iter().any(|rule| {
                     if rule.name == json_rule_name {
                         return if let Some(json_scenarios) = &json_rule_scenarios {
@@ -1087,7 +1114,9 @@ Feature: Foo
             assert_eq!(0, backgrounds);
         }
 
-        assert_eq!(parsed.scenarios.len(), scenarios);
+        // The fork hoists rule scenarios into `Feature.scenarios`, so the flattened
+        // view counts both top-level and rule-nested scenarios.
+        assert_eq!(parsed.scenarios.len(), scenarios + hoisted_scenarios);
         assert_eq!(parsed.rules.len(), rules);
     }
 
