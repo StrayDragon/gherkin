@@ -548,13 +548,25 @@ pub(crate) rule feature() -> Feature
         if let Err(e) = env.assert_no_error() {
             Err(e)
         } else {
+            // VENDORED PATCH (xylitol): also surface rule-nested scenarios in
+            // `Feature::scenarios`, in document order. cucumber's official
+            // gherkin-languages.json sanctions 规则 as a zh-CN rule keyword,
+            // but selection code downstream (rstest-bdd 0.6) only walks
+            // top-level scenarios. Rules stay in the AST; known limitation: a
+            // rule-level 背景 is not inherited by its hoisted scenarios.
+            let mut hoisted = r
+                .iter()
+                .flat_map(|rule| rule.scenarios.iter().cloned())
+                .collect::<Vec<_>>();
+            hoisted.extend(s);
+            hoisted.sort_by_key(|scenario| (scenario.position.line, scenario.position.col));
             Ok(Feature::builder()
                 .keyword(k.into())
                 .tags(t)
                 .name(n.unwrap_or_default().trim_end().to_string())
                 .description(d.flatten())
                 .background(b)
-                .scenarios(s)
+                .scenarios(hoisted)
                 .rules(r)
                 .span(Span { start: pa, end: pb })
                 .position(env.position(pa))
@@ -665,6 +677,15 @@ Scenario: Meow
             gherkin_parser::feature(RULE_WITH_BACKGROUND, &env).is_ok(),
             "RULE_IN_BACKGROUND was not parsed correctly!"
         );
+    }
+
+    #[test]
+    fn rule_scenarios_are_hoisted() {
+        let env = GherkinEnv::default();
+        let feature = gherkin_parser::feature(RULE_WITH_BACKGROUND, &env).unwrap();
+        assert_eq!(feature.scenarios.len(), 2, "rule scenarios must be hoisted");
+        assert_eq!(feature.scenarios[0].name, "First use of the day");
+        assert_eq!(feature.scenarios[1].name, "Already used today");
     }
 
     #[test]
