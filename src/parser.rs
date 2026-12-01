@@ -689,6 +689,33 @@ Scenario: Meow
     }
 
     #[test]
+    fn zh_cn_outline_examples_after_blank_line() {
+        let env = GherkinEnv::new("zh-CN").unwrap();
+        let feature = gherkin_parser::feature(
+            r#"
+# language: zh-CN
+功能: 例子表
+  规则: 规则
+    @flow
+    场景大纲: 中止处理推进
+
+      例子:
+        | 当前步骤 | 分支 |
+        | 收到中止 | 投递信箱 |
+"#,
+            &env,
+        )
+        .unwrap();
+        let scenario = feature
+            .scenarios
+            .iter()
+            .find(|s| s.name == "中止处理推进")
+            .expect("rule-nested outline must be hoisted");
+        assert_eq!(scenario.examples.len(), 1, "例子: must not be swallowed by the description");
+        assert!(scenario.examples[0].table.is_some());
+    }
+
+    #[test]
     fn docstring() {
         let env = GherkinEnv::default();
         assert!(
